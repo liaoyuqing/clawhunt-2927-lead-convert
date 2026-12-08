@@ -108,7 +108,7 @@ def score_contact(
 
     clean_email = (email or "").strip().lower()
     if clean_email and (candidate.email or "").strip().lower() == clean_email:
-        return DuplicateCandidate("contact", candidate.id, candidate.name, 97, "email")
+        return DuplicateCandidate("contact", candidate.id, candidate.name, 100, "email")
 
     normalized = normalize_text(name)
     if (
@@ -202,17 +202,31 @@ def find_contact_candidates(
     )
 
 
+def is_duplicate(score: int) -> bool:
+    """True when a score reaches the blocking threshold (>= 95)."""
+
+    return score >= DUPLICATE_THRESHOLD
+
+
+def build_duplicate_details(
+    entity: str, candidates: list[DuplicateCandidate]
+) -> dict[str, object]:
+    """Build the stable details payload of the 409 response."""
+
+    return {
+        "entity": entity,
+        "threshold": DUPLICATE_THRESHOLD,
+        "candidates": [candidate.as_dict() for candidate in candidates],
+        "hint": "Pass the existing record id, or set ignore_duplicates=true to force creation",
+    }
+
+
 def _raise_duplicate(entity: str, candidates: list[DuplicateCandidate]) -> None:
     raise ApiError(
         409,
         CRM_CONVERT_DUPLICATE_FOUND,
         "A very similar {0} already exists; reuse it or pass ignore_duplicates=true".format(entity),
-        details={
-            "entity": entity,
-            "threshold": DUPLICATE_THRESHOLD,
-            "candidates": [candidate.as_dict() for candidate in candidates],
-            "hint": "Pass the existing record id, or set ignore_duplicates=true to force creation",
-        },
+        details=build_duplicate_details(entity, candidates),
     )
 
 
@@ -227,7 +241,7 @@ def ensure_company_not_duplicated(
     """Raise 409 CRM_CONVERT_DUPLICATE_FOUND when a >=95 company exists."""
 
     candidates = find_company_candidates(session, org_id=org_id, name=name, uscc=uscc)
-    blocking = [item for item in candidates if item.score >= DUPLICATE_THRESHOLD]
+    blocking = [item for item in candidates if is_duplicate(item.score)]
     if blocking and not ignore_duplicates:
         _raise_duplicate("company", blocking)
 
@@ -247,6 +261,6 @@ def ensure_contact_not_duplicated(
     candidates = find_contact_candidates(
         session, org_id=org_id, name=name, mobile=mobile, email=email, company_id=company_id
     )
-    blocking = [item for item in candidates if item.score >= DUPLICATE_THRESHOLD]
+    blocking = [item for item in candidates if is_duplicate(item.score)]
     if blocking and not ignore_duplicates:
         _raise_duplicate("contact", blocking)

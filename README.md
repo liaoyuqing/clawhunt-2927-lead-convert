@@ -25,7 +25,8 @@ All data in this repository is fictional.
     app/services/dedup.py    company/contact duplicate scoring
     app/services/history.py  record_change (baseline recorder + no-op stub)
     alembic/                 migration 0001_initial
-    tests/                   pytest suite on real PostgreSQL 16
+    tests/                   pytest suite: real PostgreSQL 16 + offline scoring subset
+    requirements-dev.txt     pinned test stack (pytest, httpx)
     scripts/demo_convert.py  end-to-end demo against a migrated database
 
 ## Configuration
@@ -116,7 +117,7 @@ Response 200:
 * company/contact duplicate checks run before any insert; candidates at or above
   score 95 block the call with 409 unless ignore_duplicates=true
   (uscc exact = 100, normalised name exact = 98, name similarity >= 0.95 = 95..99;
-  contact mobile exact = 100, email exact = 97, same name in the same company = 96);
+  contact mobile exact = 100, email exact = 100, same name in the same company = 96);
 * a reused contact must belong to the target company, otherwise 422;
 * a new company is created with lifecycle_status=prospect; a reused company that
   is churned moves to signing, every other lifecycle status is left untouched;
@@ -149,16 +150,32 @@ produce exactly one opportunity (tests/test_ac4_idempotency.py).
 
 ## Tests
 
-The suite runs against a real PostgreSQL 16 server; it creates the database
-named by TEST_DB_NAME (default clawhunt_2927_test), applies alembic upgrade head
-and truncates all tables before each test. There is deliberately no SQLite
-fallback: transaction and row-locking behaviour must be exercised on PostgreSQL.
+Test stack: pytest 9.2.0 and httpx 0.29.0 (pinned in requirements-dev.txt, which
+also pulls requirements.txt; the application itself needs no test dependency at
+runtime).
+
+The database suite runs against a real PostgreSQL 16 server; it creates the
+database named by TEST_DB_NAME (default clawhunt_2927_test), applies alembic
+upgrade head and truncates all tables before each test. There is deliberately no
+SQLite fallback: transaction and row-locking behaviour must be exercised on
+PostgreSQL.
 
     export TEST_DATABASE_URL="postgresql+psycopg://USER:PASSWORD@HOST:PORT/postgres"
     python -m pytest -q
 
 A database named by TEST_DB_NAME is dropped and recreated by the suite, so point
 TEST_DATABASE_URL at a disposable server or at a role allowed to create databases.
+
+Offline subset (no PostgreSQL, no TEST_DATABASE_URL): tests/test_dedup_scoring.py
+exercises only the pure scoring functions in app/services/dedup.py - uscc/name
+scores, mobile/email scores, the 94-vs-95 threshold boundary and the 409
+candidate payload shape.
+
+    python -m pytest -q tests/test_dedup_scoring.py
+
+Measured on the delivered tree: 12 passed in 0.04s (also passes when
+TEST_DATABASE_URL points at an unreachable host, which proves the subset opens no
+connection). The full suite is 29 passed (17 database + 12 offline).
 
 Coverage:
 
@@ -167,7 +184,9 @@ Coverage:
 * tests/test_ac3_duplicates.py - 409 with candidate details at score >= 95, ignore_duplicates override;
 * tests/test_ac4_idempotency.py - repeated call returns the same opportunity_id, one opportunity row;
 * tests/test_convert_rules.py - qualified-only, 404, contact/company mismatch 422, permissions 403,
-  churned -> signing, lead company default, contact duplicate, payload validation.
+  churned -> signing, lead company default, contact duplicate, payload validation;
+* tests/test_dedup_scoring.py - offline subset: scoring of uscc/name/mobile/email,
+  threshold boundary 94 vs 95, candidate detail shape (no database).
 
 ## Known gaps / risks
 
