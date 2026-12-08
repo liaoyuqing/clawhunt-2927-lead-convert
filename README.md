@@ -175,12 +175,13 @@ candidate payload shape.
 
 Measured on the delivered tree: 12 passed in 0.04s (also passes when
 TEST_DATABASE_URL points at an unreachable host, which proves the subset opens no
-connection). The full suite is 29 passed (17 database + 12 offline).
+connection). The full suite is 30 passed (18 database + 12 offline).
 
 Coverage:
 
 * tests/test_ac1_conversion.py - three records exist, lead back-filled, interactions linked, reuse path;
 * tests/test_ac2_rollback.py - failure injected in the opportunity step: company/contact absent, lead unchanged;
+  retry with the same payload commits exactly one company/contact/opportunity and replays the same opportunity_id;
 * tests/test_ac3_duplicates.py - 409 with candidate details at score >= 95, ignore_duplicates override;
 * tests/test_ac4_idempotency.py - repeated call returns the same opportunity_id, one opportunity row;
 * tests/test_convert_rules.py - qualified-only, 404, contact/company mismatch 422, permissions 403,
